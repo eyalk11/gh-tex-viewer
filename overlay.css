@@ -1,0 +1,36 @@
+/* gh-tex-viewer — the toggle button and the few things GitHub's stylesheet
+   does not cover.  Everything else inherits from .markdown-body. */
+
+.ghtex-launch {
+  font: 600 12px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  padding: 3px 12px;
+  margin-right: 8px;
+  border: 1px solid rgba(31, 35, 40, 0.15);
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: #24292f;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ghtex-launch:hover { background: #eef1f4; }
+.ghtex-launch-on { background: #dafbe1; border-color: #1a7f37; color: #1a7f37; }
+.ghtex-launch-floating {
+  position: fixed; right: 16px; bottom: 16px; z-index: 2147483000;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.markdown-body .katex { font-size: 1.08em; }
+.markdown-body .katex-display { margin: 1em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+
+.ghtex-matherr {
+  background: #fff3cd; border-bottom: 1px dotted #b58105; color: #7a5300;
+  font-family: ui-monospace, Consolas, monospace; font-size: .85em;
+}
+.ghtex-matherr-block { display: block; padding: .4em .6em; margin: .8em 0; white-space: pre-wrap; }
+
+@media (prefers-color-scheme: dark) {
+  .ghtex-launch { background: #21262d; color: #e6edf3; border-color: #30363d; }
+  .ghtex-launch:hover { background: #30363d; }
+  .ghtex-launch-on { background: #12261e; border-color: #2ea043; color: #3fb950; }
+  .ghtex-matherr { background: #3a2f0b; color: #e3b341; }
+}

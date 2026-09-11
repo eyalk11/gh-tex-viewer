@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GitHub Markdown + TeX Viewer — options</title>
+<style>
+  body { font: 14px/1.5 -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 32px auto; padding: 0 16px; color: #24292f; }
+  h1 { font-size: 18px; }
+  p { color: #57606a; }
+  textarea { width: 100%; height: 320px; font: 13px/1.45 ui-monospace, Consolas, monospace;
+             border: 1px solid #d0d7de; border-radius: 6px; padding: 10px; box-sizing: border-box; }
+  button { font: 600 13px/22px inherit; padding: 3px 14px; border-radius: 6px;
+           border: 1px solid rgba(31,35,40,.15); background: #f6f8fa; cursor: pointer; }
+  button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  .ok { color: #1a7f37; }
+  code { background: #f2f3f5; padding: .1em .35em; border-radius: 4px; }
+</style>
+
+<h1>Global LaTeX preamble</h1>
+<p>
+  These definitions are handed to KaTeX for every file you render. Notes often
+  use shorthands such as <code>\Inf</code> or <code>\cQ</code> that are never
+  defined in the file itself; put them here once. A <code>\newcommand</code>
+  written inside a file still wins over anything here.
+</p>
+<p>Supported: <code>\newcommand</code>, <code>\renewcommand</code>, <code>\providecommand</code>, <code>\def</code>, <code>\DeclareMathOperator</code>.</p>
+
+<textarea id="preamble" spellcheck="false"></textarea>
+<div class="row">
+  <button class="primary" id="save">Save</button>
+  <button id="reset">Restore defaults</button>
+  <span id="msg"></span>
+</div>
+
+<script src="vendor/katex.min.js"></script>
+<script src="vendor/marked.min.js"></script>
+<script src="render.js"></script>
+<script src="options.js"></script>

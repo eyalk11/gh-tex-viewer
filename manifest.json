@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Markdown + TeX Viewer",
+  "version": "1.0.0",
+  "description": "Typeset GitHub .md files as one document: markdown is compiled, and \\(..\\), \\[..\\], $..$, $$..$$ and AMS environments are rendered with KaTeX.",
+  "host_permissions": [
+    "https://github.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "action": {
+    "default_title": "Render this file as TeX"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "vendor/katex.min.js",
+        "vendor/marked.min.js",
+        "render.js",
+        "content.js"
+      ],
+      "css": [
+        "overlay.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "vendor/katex.min.css",
+        "vendor/fonts/*"
+      ],
+      "matches": [
+        "https://github.com/*"
+      ]
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "storage"
+  ]
+}
