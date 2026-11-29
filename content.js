@@ -40,7 +40,7 @@
   // the README's file name, from the edit link GitHub puts in the readme box
   function readmeCandidates(info) {
     const out = [];
-    const a = document.querySelector('#readme a[href*="/edit/"], #readme a[href*="/blob/"]');
+    const a = document.querySelector('#readme a[href*="/edit/"], #readme a[href*="/blob/"], a[href*="/edit/"][href$=".md"]');
     if (a) {
       const m = /\/(?:edit|blob)\/[^/]+\/(.+?)(?:[?#].*)?$/.exec(a.getAttribute('href'));
       if (m && RENDERABLE.test(decodeURIComponent(m[1]))) out.push(decodeURIComponent(m[1]));
@@ -206,16 +206,25 @@
     throw last || new Error('README not found');
   }
 
+  function findReadme() {
+    return document.querySelector('#readme article.markdown-body') ||
+      document.querySelector('#readme .markdown-body') ||
+      document.querySelector('[data-testid="readme"] .markdown-body') ||
+      document.querySelector('article.markdown-body');
+  }
+
   function supportedPage() {
     const blob = parseBlobUrl(location.href);
     if (blob && RENDERABLE.test(blob.path)) return 'blob';
-    if (parseRepoUrl(location.href) && document.querySelector('#readme article.markdown-body')) return 'repo';
+    if (parseRepoUrl(location.href) && findReadme()) return 'repo';
     if (/\/(issues|pull|discussions)\/\d+/.test(location.pathname)) return 'thread';
     return null;
   }
 
+  let lastKind;
   function tick() {
     const kind = supportedPage();
+    if (kind !== lastKind) { lastKind = kind; console.info('[gh-tex-viewer] page kind:', kind, location.pathname); }
     if (!kind) {
       document.querySelectorAll('.ghtex-launch').forEach((b) => b.remove());
       return;
@@ -229,13 +238,14 @@
       const info = parseBlobUrl(location.href);
       inflight = typeset(article, info, () => fetchSource(info)).finally(() => { inflight = null; });
     } else if (kind === 'repo') {
-      const article = document.querySelector('#readme article.markdown-body');
+      const article = findReadme();
       if (!article || article.hasAttribute(MARK)) return;
       const info = parseRepoUrl(location.href);
       inflight = (async () => {
         article.setAttribute(MARK, 'pending');
         try {
           const r = await readmeSource(info);
+          console.info('[gh-tex-viewer] README source:', r.path);
           article.removeAttribute(MARK);
           const full = { owner: info.owner, repo: info.repo, ref: info.ref, path: r.path };
           await typeset(article, full, () => Promise.resolve(r.text));
