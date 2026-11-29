@@ -256,19 +256,94 @@
         }
       })().finally(() => { inflight = null; });
     } else {
-      // issue / PR / discussion comments: the raw markdown lives in the
-      // (hidden) edit textarea of each comment
-      const m = /^\/([^/]+)\/([^/]+)\//.exec(location.pathname);
-      const info = { owner: m[1], repo: m[2], ref: 'HEAD', path: 'README.md' };
-      for (const article of document.querySelectorAll('.comment-body.markdown-body, .markdown-body.comment-body, td.comment-body')) {
-        if (article.hasAttribute(MARK)) continue;
-        const box = article.closest('.js-comment, .timeline-comment, .js-discussion-comment, .edit-comment-hide')?.parentElement
-          || article.closest('.js-comment-container, .js-timeline-item') || article.parentElement;
-        const ta = box && box.querySelector('textarea[name$="[body]"], textarea.js-comment-field');
-        if (!ta || !ta.value || !/\\[(\[]|\$|\\begin\{/.test(ta.value)) { article.setAttribute(MARK, 'skip'); continue; }
-        inflight = typeset(article, info, () => Promise.resolve(ta.value)).finally(() => { inflight = null; });
-        return;
+      typesetComments();
+    }
+  }
+
+  /* ---------------- issue / PR / discussion comments ---------------- */
+
+  // The comment's own edit form (only present when you may edit it) holds
+  // the raw markdown.  It is a sibling of the rendered body, not an
+  // ancestor, so search from the whole comment group.
+  function commentSource(article) {
+    const group = article.closest('.timeline-comment-group, .js-comment-container, .js-comment, .review-comment');
+    if (!group) return null;
+    for (const ta of group.querySelectorAll('textarea[name$="[body]"]')) {
+      if (ta.id === 'new_comment_field' || ta.closest('.js-new-comment-form, #issuecomment-new')) continue;
+      return ta.value || ta.textContent || null;
+    }
+    return null;
+  }
+
+  // GitHub keeps each formula's TeX on its <math-renderer>: as data-latex on
+  // the MathML it produced, or as the raw "$..$" in a <pre> when its own
+  // MathJax refused (e.g. "macros are not allowed: operatorname").
+  function mathRendererTex(el) {
+    const mml = el.querySelector('math[data-latex]');
+    let tex = mml ? mml.getAttribute('data-latex') : (el.querySelector('pre') || el).textContent;
+    if (tex == null) return null;
+    tex = tex.trim();
+    let display = el.classList.contains('js-display-math') || (mml && mml.getAttribute('display') === 'block');
+    let m;
+    if ((m = /^\$\$([\s\S]*)\$\$$/.exec(tex))) { tex = m[1]; display = true; }
+    else if ((m = /^\$`([\s\S]*)`\$$/.exec(tex))) tex = m[1];
+    else if ((m = /^\$([\s\S]*)\$$/.exec(tex))) tex = m[1];
+    return tex ? { tex: tex.trim(), display: display } : null;
+  }
+
+  async function typesetCommentInPlace(article, source) {
+    article.setAttribute(MARK, 'pending');
+    ensureKatexCss();
+    const macros = Object.assign({}, await userMacros(),
+      window.GHTeX.harvestMacros(source || article.textContent));
+    if (!article.isConnected) return;
+
+    const original = document.createElement('div');
+    original.className = 'ghtex-original';
+    while (article.firstChild) original.appendChild(article.firstChild);
+    const ours = original.cloneNode(true);
+    ours.className = 'ghtex-rendered';
+    original.hidden = true;
+
+    const errors = [];
+    ours.querySelectorAll('math-renderer').forEach((el) => {
+      const t = mathRendererTex(el);
+      if (!t) return;
+      const span = document.createElement(t.display ? 'div' : 'span');
+      span.className = 'ghtex-math';
+      span.innerHTML = window.GHTeX.renderMath(t.tex, t.display, macros, errors);
+      el.replaceWith(span);
+    });
+
+    article.append(original, ours);
+    article.setAttribute(MARK, enabled ? 'on' : 'off');
+    ours.hidden = !enabled;
+    original.hidden = enabled;
+    if (errors.length) console.warn('[gh-tex-viewer] math errors', errors);
+  }
+
+  function typesetComments() {
+    const bodies = document.querySelectorAll(
+      '.comment-body.markdown-body:not(.js-preview-body), td.comment-body:not(.js-preview-body)');
+    for (const article of bodies) {
+      if (article.hasAttribute(MARK)) continue;
+      const source = commentSource(article);
+      if (source && !/[$\\]/.test(source)) { article.setAttribute(MARK, 'skip'); continue; }
+      // \(..\) / \[..\] lose their backslashes in GitHub's rendering, so those
+      // need a full re-render from source.  Plain $-math can be fixed in
+      // place, which keeps GitHub's #refs, @mentions and task lists.
+      if (source && /\\\(|\\\[|\\begin\{/.test(source.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|```[\s\S]*?```|`[^`\n]*`/g, ''))) {
+        const m = /^\/([^/]+)\/([^/]+)\//.exec(location.pathname);
+        const info = { owner: m[1], repo: m[2], ref: 'HEAD', path: 'README.md' };
+        typeset(article, info, () => Promise.resolve(source));
+      } else if (article.querySelector('math-renderer')) {
+        typesetCommentInPlace(article, source).catch((e) => {
+          console.warn('[gh-tex-viewer] comment typeset failed', e);
+          article.setAttribute(MARK, 'failed');
+        });
       }
+      // otherwise: no math (yet) — check again next tick, the body may still
+      // be loading or GitHub may not have mounted its math elements
     }
   }
 

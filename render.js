@@ -303,6 +303,12 @@
     return { html: html, errors: errors, macros: macros };
   }
 
-  global.GHTeX = { render: render, harvestMacros: harvestMacros, DEFAULT_MACROS: DEFAULT_MACROS,
+  // one formula, for typesetting GitHub's own <math-renderer> nodes in place
+  function renderMath(tex, display, macros, errors) {
+    return mathHtml({ tex: tex, display: !!display },
+      Object.assign({}, DEFAULT_MACROS, macros || {}), errors || []);
+  }
+
+  global.GHTeX = { render: render, renderMath: renderMath, harvestMacros: harvestMacros, DEFAULT_MACROS: DEFAULT_MACROS,
                    DEFAULT_PREAMBLE: DEFAULT_PREAMBLE };
 })(window);
