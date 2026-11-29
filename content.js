@@ -27,6 +27,29 @@
     return { owner: m[1], repo: m[2], ref: m[3], path: decodeURIComponent(m[4]) };
   }
 
+  // https://github.com/{owner}/{repo}  or  .../tree/{ref}/{dir...}  (overview page + README)
+  function parseRepoUrl(href) {
+    let u;
+    try { u = new URL(href, location.href); } catch (e) { return null; }
+    if (u.hostname !== 'github.com') return null;
+    const m = /^\/([^/]+)\/([^/]+)(?:\/tree\/([^/]+)(?:\/(.+))?)?\/?$/.exec(u.pathname);
+    if (!m) return null;
+    return { owner: m[1], repo: m[2], ref: m[3] || 'HEAD', dir: m[4] ? decodeURIComponent(m[4]) : '' };
+  }
+
+  // the README's file name, from the edit link GitHub puts in the readme box
+  function readmeCandidates(info) {
+    const out = [];
+    const a = document.querySelector('#readme a[href*="/edit/"], #readme a[href*="/blob/"]');
+    if (a) {
+      const m = /\/(?:edit|blob)\/[^/]+\/(.+?)(?:[?#].*)?$/.exec(a.getAttribute('href'));
+      if (m && RENDERABLE.test(decodeURIComponent(m[1]))) out.push(decodeURIComponent(m[1]));
+    }
+    const base = info.dir ? info.dir + '/' : '';
+    ['README.md', 'readme.md', 'Readme.md', 'README.markdown'].forEach((n) => out.push(base + n));
+    return out;
+  }
+
   // github.com/.../raw/... honours the session cookie, so private repos work
   // too; raw.githubusercontent.com would need a token.
   function rawUrl(info, path) {
@@ -91,10 +114,10 @@
     return document.querySelector('article.markdown-body');
   }
 
-  async function typeset(article, info) {
+  async function typeset(article, info, getSource) {
     article.setAttribute(MARK, 'pending');
     let text;
-    try { text = await fetchSource(info); }
+    try { text = await getSource(); }
     catch (e) {
       article.removeAttribute(MARK);
       console.warn('[gh-tex-viewer] fetch failed', e);
@@ -127,15 +150,16 @@
 
   function setEnabled(on) {
     enabled = on;
-    const article = findArticle();
-    if (!article) return;
-    if (article.getAttribute(MARK) === 'on' || article.getAttribute(MARK) === 'off') {
-      article.querySelector('.ghtex-original').hidden = on;
-      article.querySelector('.ghtex-rendered').hidden = !on;
-      article.setAttribute(MARK, on ? 'on' : 'off');
-    } else if (on) {
-      tick();
-    }
+    let pending = false;
+    document.querySelectorAll('[' + MARK + ']').forEach((article) => {
+      const st = article.getAttribute(MARK);
+      if (st === 'on' || st === 'off') {
+        article.querySelector(':scope > .ghtex-original').hidden = on;
+        article.querySelector(':scope > .ghtex-rendered').hidden = !on;
+        article.setAttribute(MARK, on ? 'on' : 'off');
+      }
+    });
+    if (on) tick();
     updateButton();
   }
 
@@ -173,23 +197,74 @@
 
   // GitHub is a React/Turbo SPA and remounts the article whenever it likes,
   // so the driver is idempotent and just runs on a short poll.
+  async function readmeSource(info) {
+    let last;
+    for (const p of readmeCandidates(info)) {
+      try { return { path: p, text: await fetchSource({ owner: info.owner, repo: info.repo, ref: info.ref, path: p }) }; }
+      catch (e) { last = e; }
+    }
+    throw last || new Error('README not found');
+  }
+
+  function supportedPage() {
+    const blob = parseBlobUrl(location.href);
+    if (blob && RENDERABLE.test(blob.path)) return 'blob';
+    if (parseRepoUrl(location.href) && document.querySelector('#readme article.markdown-body')) return 'repo';
+    if (/\/(issues|pull|discussions)\/\d+/.test(location.pathname)) return 'thread';
+    return null;
+  }
+
   function tick() {
-    const info = parseBlobUrl(location.href);
-    if (!info || !RENDERABLE.test(info.path)) {
+    const kind = supportedPage();
+    if (!kind) {
       document.querySelectorAll('.ghtex-launch').forEach((b) => b.remove());
       return;
     }
     injectButton();
-    const article = findArticle();
-    if (!article || !enabled || article.hasAttribute(MARK)) return;
-    if (inflight) return;
-    inflight = typeset(article, info).finally(() => { inflight = null; });
+    if (!enabled || inflight) return;
+
+    if (kind === 'blob') {
+      const article = findArticle();
+      if (!article || article.hasAttribute(MARK)) return;
+      const info = parseBlobUrl(location.href);
+      inflight = typeset(article, info, () => fetchSource(info)).finally(() => { inflight = null; });
+    } else if (kind === 'repo') {
+      const article = document.querySelector('#readme article.markdown-body');
+      if (!article || article.hasAttribute(MARK)) return;
+      const info = parseRepoUrl(location.href);
+      inflight = (async () => {
+        article.setAttribute(MARK, 'pending');
+        try {
+          const r = await readmeSource(info);
+          article.removeAttribute(MARK);
+          const full = { owner: info.owner, repo: info.repo, ref: info.ref, path: r.path };
+          await typeset(article, full, () => Promise.resolve(r.text));
+        } catch (e) {
+          article.removeAttribute(MARK);
+          article.setAttribute(MARK, 'failed');
+          console.warn('[gh-tex-viewer] README fetch failed', e);
+        }
+      })().finally(() => { inflight = null; });
+    } else {
+      // issue / PR / discussion comments: the raw markdown lives in the
+      // (hidden) edit textarea of each comment
+      const m = /^\/([^/]+)\/([^/]+)\//.exec(location.pathname);
+      const info = { owner: m[1], repo: m[2], ref: 'HEAD', path: 'README.md' };
+      for (const article of document.querySelectorAll('.comment-body.markdown-body, .markdown-body.comment-body, td.comment-body')) {
+        if (article.hasAttribute(MARK)) continue;
+        const box = article.closest('.js-comment, .timeline-comment, .js-discussion-comment, .edit-comment-hide')?.parentElement
+          || article.closest('.js-comment-container, .js-timeline-item') || article.parentElement;
+        const ta = box && box.querySelector('textarea[name$="[body]"], textarea.js-comment-field');
+        if (!ta || !ta.value || !/\\[(\[]|\$|\\begin\{/.test(ta.value)) { article.setAttribute(MARK, 'skip'); continue; }
+        inflight = typeset(article, info, () => Promise.resolve(ta.value)).finally(() => { inflight = null; });
+        return;
+      }
+    }
   }
 
   document.addEventListener('keydown', (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
-      const info = parseBlobUrl(location.href);
-      if (info && RENDERABLE.test(info.path)) { e.preventDefault(); setEnabled(!enabled); }
+      if (supportedPage()) { e.preventDefault(); setEnabled(!enabled); }
     }
   });
 
