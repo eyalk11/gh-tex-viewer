@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>gh-tex-viewer render harness</title>
+<link rel="stylesheet" href="../vendor/katex.min.css">
+<link rel="stylesheet" href="../overlay.css">
+<style>body { font: 14px/1.5 system-ui, sans-serif; max-width: 900px; margin: 2em auto; }</style>
+<script src="../vendor/katex.min.js"></script>
+<script src="../vendor/marked.min.js"></script>
+<script src="../vendor/purify.min.js"></script>
+<script src="../render.js"></script>
+</head>
+<body>
+<!--
+  Open through a local server (python -m http.server, from the repo root) at
+  /test/harness.html.  window.__result holds what the checks found.
+-->
+<div id="out"></div>
+<script>
+// Formulas GitHub leaves raw in PR descriptions (seen on a real PR): $..$
+// right after a word character, and $..$ containing \Theta(..).
+const SOURCE = String.raw`- **Lemma 2 & Theorem 2A:** For every $m$-mode, $n$-photon state $|\psi_U\rangle = \Phi(U)|1^n0^{m-n}\rangle$, the 2-RDM cumulant extracts the exact rank-$n$ 4-tensor $T_{ab,cd} = \frac{1}{2}(G_{ac}G_{bd} + G_{ad}G_{bc} - \Gamma^{(2)}_{ab,cd}) = \sum_{j=1}^n u_{j,a} u_{j,b} u_{j,c}^* u_{j,d}^*$. Contracting $T$.
+- Rescaling $[-1,1]^{n^2} \to [-1/n,1/n]^{n^2}$ shrinks $\mathrm{per}_n$ by $n^{-n}$ (max $n!/n^n = \Theta(\sqrt{n} e^{-n})$), explaining why.
+- **Route Q2:** breaks the rank-$n$ Wick cumulant of Lemma 2.
+- Refs: post-#879 pivot, eyalk11/fei_conjecture#857, @eyalk11, mail a@b.com, \(x^2\), and ` + '`#5 stays code`' + String.raw`.`;
+
+const r = GHTeX.render(SOURCE);
+const out = document.getElementById('out');
+out.innerHTML = r.html;
+GHTeX.linkifyRefs(out, 'eyalk11', 'fei_conjecture');
+
+const text = out.textContent;
+window.__result = {
+  countMath: GHTeX.countMath(SOURCE),
+  katexSpans: out.querySelectorAll('.katex').length,
+  errors: r.errors,
+  rawDollarsLeft: (text.match(/\$/g) || []).length,
+  links: [...out.querySelectorAll('a')].map((a) => a.textContent + ' -> ' + a.getAttribute('href')),
+  codeUntouched: out.querySelector('code').textContent
+};
+</script>
+</body>
+</html>

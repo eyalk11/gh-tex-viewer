@@ -114,7 +114,7 @@
     return document.querySelector('article.markdown-body');
   }
 
-  async function typeset(article, info, getSource) {
+  async function typeset(article, info, getSource, opts) {
     article.setAttribute(MARK, 'pending');
     let text;
     try { text = await getSource(); }
@@ -141,6 +141,7 @@
       const src = img.getAttribute('src');
       if (!/^(https?:|data:)/i.test(src)) img.src = rawUrl(info, resolveRelative(info, src));
     });
+    if (opts && opts.linkify) window.GHTeX.linkifyRefs(ours, info.owner, info.repo);
 
     article.append(original, ours);
     article.setAttribute(MARK, 'on');
@@ -264,15 +265,47 @@
 
   // The comment's own edit form (only present when you may edit it) holds
   // the raw markdown.  It is a sibling of the rendered body, not an
-  // ancestor, so search from the whole comment group.
-  function commentSource(article) {
-    const group = article.closest('.timeline-comment-group, .js-comment-container, .js-comment, .review-comment');
-    if (!group) return null;
-    for (const ta of group.querySelectorAll('textarea[name$="[body]"]')) {
+  // ancestor, so search from the whole comment group.  GitHub usually defers
+  // that form to an <include-fragment> loaded only when you click Edit, so
+  // when the textarea is not in the page yet, fetch the fragment ourselves.
+  const editFormCache = new Map();
+
+  function commentGroup(article) {
+    return article.closest('.timeline-comment-group, .js-comment-container, .js-comment, .review-comment');
+  }
+
+  function bodyTextarea(root) {
+    for (const ta of root.querySelectorAll('textarea[name$="[body]"]')) {
       if (ta.id === 'new_comment_field' || ta.closest('.js-new-comment-form, #issuecomment-new')) continue;
-      return ta.value || ta.textContent || null;
+      return ta;
     }
     return null;
+  }
+
+  async function commentSource(article) {
+    const group = commentGroup(article);
+    if (!group) return null;
+    const ta = bodyTextarea(group);
+    if (ta) return ta.value || ta.textContent || null;
+
+    const frag = group.querySelector('include-fragment.js-comment-edit-form-deferred-include-fragment[src]');
+    if (!frag) return null;
+    const src = frag.getAttribute('src');
+    if (!editFormCache.has(src)) {
+      editFormCache.set(src, fetch(src, {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' }
+      }).then(async (r) => {
+        if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        const t = bodyTextarea(doc);
+        return t ? (t.value || t.textContent || null) : null;
+      }).catch((e) => {
+        console.warn('[gh-tex-viewer] edit form fetch failed', e);
+        return null;
+      }));
+    }
+    return editFormCache.get(src);
   }
 
   // GitHub keeps each formula's TeX on its <math-renderer>: as data-latex on
@@ -322,28 +355,44 @@
     if (errors.length) console.warn('[gh-tex-viewer] math errors', errors);
   }
 
+  async function typesetComment(article) {
+    article.setAttribute(MARK, 'pending');
+    const source = await commentSource(article);
+    if (!article.isConnected) return;
+    article.removeAttribute(MARK);
+
+    const ghMath = article.querySelectorAll('math-renderer').length;
+    if (source != null) {
+      const ours = window.GHTeX.countMath(source);
+      const latexDelims = /\\\(|\\\[|\\begin\{/.test(
+        source.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|```[\s\S]*?```|`[^`\n]*`/g, ''));
+      if (!ours && !latexDelims) { article.setAttribute(MARK, 'skip'); return; }
+      // Re-render from source when GitHub's rendering lost math: \(..\) and
+      // \[..\] lose their backslashes, and $..$ that GitHub did not
+      // recognise (e.g. "rank-$n$") is left as text with its _ and \ eaten.
+      // Otherwise fix GitHub's own math in place, which keeps its rich
+      // #ref previews and task lists.
+      if (latexDelims || ours > ghMath) {
+        const m = /^\/([^/]+)\/([^/]+)\//.exec(location.pathname);
+        const info = { owner: m[1], repo: m[2], ref: 'HEAD', path: 'README.md' };
+        await typeset(article, info, () => Promise.resolve(source), { linkify: true });
+        return;
+      }
+    }
+    // No source (someone else's comment) or nothing GitHub missed.  With no
+    // math elements yet, check again next tick: the body may still be loading.
+    if (ghMath) await typesetCommentInPlace(article, source);
+  }
+
   function typesetComments() {
     const bodies = document.querySelectorAll(
       '.comment-body.markdown-body:not(.js-preview-body), td.comment-body:not(.js-preview-body)');
     for (const article of bodies) {
       if (article.hasAttribute(MARK)) continue;
-      const source = commentSource(article);
-      if (source && !/[$\\]/.test(source)) { article.setAttribute(MARK, 'skip'); continue; }
-      // \(..\) / \[..\] lose their backslashes in GitHub's rendering, so those
-      // need a full re-render from source.  Plain $-math can be fixed in
-      // place, which keeps GitHub's #refs, @mentions and task lists.
-      if (source && /\\\(|\\\[|\\begin\{/.test(source.replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|```[\s\S]*?```|`[^`\n]*`/g, ''))) {
-        const m = /^\/([^/]+)\/([^/]+)\//.exec(location.pathname);
-        const info = { owner: m[1], repo: m[2], ref: 'HEAD', path: 'README.md' };
-        typeset(article, info, () => Promise.resolve(source));
-      } else if (article.querySelector('math-renderer')) {
-        typesetCommentInPlace(article, source).catch((e) => {
-          console.warn('[gh-tex-viewer] comment typeset failed', e);
-          article.setAttribute(MARK, 'failed');
-        });
-      }
-      // otherwise: no math (yet) — check again next tick, the body may still
-      // be loading or GitHub may not have mounted its math elements
+      typesetComment(article).catch((e) => {
+        console.warn('[gh-tex-viewer] comment typeset failed', e);
+        article.setAttribute(MARK, 'failed');
+      });
     }
   }
 

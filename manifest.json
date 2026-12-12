@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitHub Markdown + TeX Viewer",
   "short_name": "GH TeX Viewer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Typeset GitHub .md files with KaTeX: compiles markdown and renders \\(..\\), \\[..\\], $..$, $$..$$, and AMS math environments.",
   "icons": {
     "16": "icons/icon16.png",

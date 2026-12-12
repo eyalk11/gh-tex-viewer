@@ -311,6 +311,55 @@
       Object.assign({}, DEFAULT_MACROS, macros || {}), errors || []);
   }
 
-  global.GHTeX = { render: render, renderMath: renderMath, harvestMacros: harvestMacros, DEFAULT_MACROS: DEFAULT_MACROS,
+  // How many formulas render() would typeset.  A comment where GitHub made
+  // fewer <math-renderer>s than this has math GitHub left as raw text.
+  function countMath(source) {
+    const math = [];
+    extractMath(extractCode(source, []), math);
+    return math.length;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * A comment re-rendered from source loses GitHub's autolinks; put the
+   * common ones back: #123, owner/repo#123 and @user.
+   * ------------------------------------------------------------------ */
+  const REF_RE = /(^|[^\w/&#@])(?:@([A-Za-z\d][A-Za-z\d-]{0,38})|([\w.-]+\/[\w.-]+)?#(\d+))(?![\w-])/g;
+
+  function linkifyRefs(root, owner, repo) {
+    const doc = root.ownerDocument;
+    const skip = (node) => node.parentElement.closest('a, code, pre, .katex, .ghtex-matherr');
+    const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (/[#@]/.test(walker.currentNode.nodeValue) && !skip(walker.currentNode)) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      const frag = doc.createDocumentFragment();
+      let last = 0;
+      let m;
+      REF_RE.lastIndex = 0;
+      while ((m = REF_RE.exec(text)) !== null) {
+        const start = m.index + m[1].length;
+        const a = doc.createElement('a');
+        if (m[2]) {
+          a.href = 'https://github.com/' + m[2];
+          a.className = 'user-mention';
+        } else {
+          a.href = 'https://github.com/' + (m[3] || owner + '/' + repo) + '/issues/' + m[4];
+          a.className = 'issue-link';
+        }
+        a.textContent = text.slice(start, m.index + m[0].length);
+        frag.append(text.slice(last, start), a);
+        last = m.index + m[0].length;
+      }
+      if (last === 0) continue;
+      frag.append(text.slice(last));
+      node.replaceWith(frag);
+    }
+  }
+
+  global.GHTeX = { render: render, renderMath: renderMath, countMath: countMath, linkifyRefs: linkifyRefs,
+                   harvestMacros: harvestMacros, DEFAULT_MACROS: DEFAULT_MACROS,
                    DEFAULT_PREAMBLE: DEFAULT_PREAMBLE };
 })(window);
