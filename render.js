@@ -261,7 +261,8 @@
         displayMode: item.display,
         throwOnError: true,
         strict: false,
-        trust: true,
+        trust: (ctx) => (ctx.command === '\\href' || ctx.command === '\\url') &&
+          !/^\s*(?:javascript|data|vbscript):/i.test(ctx.url || ''),
         macros: macros
       });
     } catch (e) {
@@ -286,6 +287,7 @@
     s = extractMath(s, math);
 
     let html = global.marked.parse(s, { gfm: true, breaks: false, mangle: false, headerIds: true });
+    if (global.DOMPurify) html = global.DOMPurify.sanitize(html);
 
     const expand = (kind, idx) => {
       const i = parseInt(idx, 10);

@@ -1,14 +1,25 @@
 {
   "manifest_version": 3,
   "name": "GitHub Markdown + TeX Viewer",
+  "short_name": "GH TeX Viewer",
   "version": "1.0.0",
-  "description": "Typeset GitHub .md files as one document: markdown is compiled, and \\(..\\), \\[..\\], $..$, $$..$$ and AMS environments are rendered with KaTeX.",
+  "description": "Typeset GitHub .md files with KaTeX: compiles markdown and renders \\(..\\), \\[..\\], $..$, $$..$$, and AMS math environments.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "host_permissions": [
     "https://github.com/*",
     "https://raw.githubusercontent.com/*"
   ],
   "action": {
-    "default_title": "Render this file as TeX"
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    },
+    "default_title": "Toggle TeX rendering (Alt+T)"
   },
   "background": {
     "service_worker": "background.js"
@@ -21,6 +32,7 @@
       "js": [
         "vendor/katex.min.js",
         "vendor/marked.min.js",
+        "vendor/purify.min.js",
         "render.js",
         "content.js"
       ],
